@@ -1,6 +1,6 @@
 # Infinity Nikki – AMD Polaris Transparency Fix
 
-An unofficial PowerShell workaround for broken hair and clothing transparency in Infinity Nikki on Windows (Steam).
+An unofficial PowerShell workaround for broken hair and clothing transparency in Infinity Nikki on Windows (Steam, Epic Games Store, and the standalone Infold launcher).
 
 *Because apparently being a system administrator also means providing emergency technical support for magical dresses.*
 
@@ -38,18 +38,22 @@ r.OIT.SortedPixels.Layers=0
 
 This community-documented override is intended to avoid the problematic order-independent transparency (OIT) rendering path. The exact semantics of this variable in Infold's customized renderer are not publicly confirmed. Other transparency effects may look different.
 
-The file is placed at:
+The file is placed in the detected game configuration folder. Typical layouts:
 
 ```text
-<SteamLibrary>\steamapps\common\Infinity Nikki\InfinityNikki\X6Game\Saved\Config\Windows\Engine.ini
+Steam:      <SteamLibrary>\steamapps\common\Infinity Nikki\InfinityNikki\X6Game\Saved\Config\Windows\Engine.ini
+Epic:       <InstallRoot>\InfinityNikkiEpicLauncher\InfinityNikkiEpic\X6Game\Saved\Config\Windows\Engine.ini
+Standalone: <InstallRoot>\InfinityNikkiGlobal Launcher\InfinityNikkiGlobal\X6Game\Saved\Config\Windows\Engine.ini
 ```
+
+These layouts are examples; custom launcher names and install locations can vary. The Steam workaround was personally tested on RX 480; automatic detection and the workaround on Epic and standalone installations have not yet been tested on real installations.
 
 It is marked read-only to prevent ordinary overwrites. This attribute is not a security boundary: the game or launcher could still replace or ignore the file.
 
 ## Requirements
 
 - Windows with PowerShell 5.1 or later.
-- Infinity Nikki installed through Steam and launched at least once.
+- Infinity Nikki installed through Steam, Epic Games Store, or the standalone launcher, and launched at least once.
 - Write access to the game's configuration folder.
 - Close the game and its launcher before installing or uninstalling.
 
@@ -69,7 +73,17 @@ Download the script from this repository, open PowerShell in its directory, and 
 .\Fix-InfinityNikki.ps1 -Action Install
 ```
 
-The script discovers Steam libraries using the Steam registry entries and `libraryfolders.vdf`, and uses the game's Steam manifest when available. It supports non-default Steam library drives.
+The script discovers installations using:
+
+| Distribution | Detection method |
+| --- | --- |
+| Steam | Registry, `libraryfolders.vdf`, and app manifest `3164330` |
+| Epic Games Store | Epic `.item` manifests and `LauncherInstalled.dat` |
+| Standalone Infold launcher | Windows uninstall registration (including custom launcher directories) and known directory names |
+
+It also checks common installation directories on mounted drive-letter volumes. It does not recursively scan entire disks. Each candidate must contain an existing `GameUserSettings.ini` in its configuration directory. If several distinct installations match, the script stops and lists them instead of picking one at random.
+
+If the launcher stores game data at a separate nonstandard path not exposed by these sources, use `-GamePath`.
 
 If automatic detection fails, specify the game installation folder:
 
@@ -77,7 +91,14 @@ If automatic detection fails, specify the game installation folder:
 .\Fix-InfinityNikki.ps1 -Action Install -GamePath 'D:\SteamLibrary\steamapps\common\Infinity Nikki'
 ```
 
-The inner `InfinityNikki` folder or the actual `Saved\Config\Windows` folder is also accepted. Use `-GamePath` with any action if multiple installations are detected.
+Examples for Epic and standalone (replace paths as needed):
+
+```powershell
+.\Fix-InfinityNikki.ps1 -Action Install -GamePath 'D:\Epic Games\InfinityNikkiEpicLauncher'
+.\Fix-InfinityNikki.ps1 -Action Install -GamePath 'D:\Games\InfinityNikkiGlobal Launcher'
+```
+
+The inner `InfinityNikki`, `InfinityNikkiEpic` or `InfinityNikkiGlobal` folder, `X6Game` folder, or the actual `Saved\Config\Windows` folder is also accepted. Use `-GamePath` with any action if multiple installations are detected. In the standalone/Epic Infold launcher, use the arrow next to Start Game and choose Open Installation Location if needed.
 
 ### Preview changes
 
@@ -112,6 +133,8 @@ If other rendering artifacts appear or the game fails to start, close it and run
 
 - [Community Unreal Engine CVar tweaks (source of the transparency override)](https://gist.github.com/DiceTsuki/e3ee44aeecc0daeb2c05f5f9d75aacfd)
 - [PCGamingWiki – Infinity Nikki](https://www.pcgamingwiki.com/wiki/Infinity_Nikki)
+- [Community documentation of Epic and standalone directory layouts](https://steamcommunity.com/sharedfiles/filedetails/?id=3473783790)
+- [Epic documentation on launcher installation manifests](https://dev.epicgames.com/documentation/unreal-engine/multiple-launcher-unreal-engine-installs)
 - [Infinity Nikki official support](https://support-infinitynikki.infoldgames.com/)
 
 This independent project is not affiliated with or endorsed by Infold Games, Papergames, AMD, Valve, or Epic Games.
