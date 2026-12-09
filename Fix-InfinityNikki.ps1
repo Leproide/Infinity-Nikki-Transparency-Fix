@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Installs, checks, or removes the unofficial Infinity Nikki transparency workaround.
@@ -12,10 +12,21 @@ param(
     [string]$Action = 'Status',
 
     # Steam, Epic or standalone launcher/game root, or Windows config folder.
-    [string]$GamePath
+    [string]$GamePath,
+
+    [ValidateSet('Auto', 'en', 'it')]
+    [string]$Language = 'Auto'
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Language -eq 'Auto') {
+    $Language = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'it') { 'it' } else { 'en' }
+}
+function Get-FixText([string]$English, [string]$Italian) {
+    if ($script:Language -eq 'it') { return $Italian }
+    return $English
+}
+
 $expected = "[SystemSettings]`r`nr.OIT.SortedPixels.Layers=0`r`n"
 $relativeConfig = 'X6Game\Saved\Config\Windows'
 $gameFolderNames = @('InfinityNikki', 'Infinity Nikki', 'InfinityNikkiEpic', 'InfinityNikkiGlobal', 'Infinity Nikki Global', 'InfinityNikkiEpicLauncher', 'InfinityNikkiGlobal Launcher', 'Infinity Nikki Global Launcher', 'Infinity Nikki Epic Launcher')
@@ -62,7 +73,7 @@ function Get-SteamGameRoots {
                 foreach ($match in [regex]::Matches($data, '(?m)^\s*"path"\s*"([^"]+)"')) {
                     $libraries += $match.Groups[1].Value.Replace('\\', '\')
                 }
-            } catch { Write-Verbose "Cannot read Steam library list: $vdf" }
+            } catch { Write-Verbose (Get-FixText "Cannot read Steam library list: $vdf" "Impossibile leggere le librerie Steam: $vdf") }
         }
     }
     foreach ($library in ($libraries | Sort-Object -Unique)) {
@@ -76,7 +87,7 @@ function Get-SteamGameRoots {
                 if ($manifestData -match '(?m)^\s*"installdir"\s*"([^"\\/]+)"') {
                     $installDir = $Matches[1]
                 }
-            } catch { Write-Verbose "Cannot read Steam game manifest: $manifest" }
+            } catch { Write-Verbose (Get-FixText "Cannot read Steam game manifest: $manifest" "Impossibile leggere il manifest Steam: $manifest") }
         }
         Get-ExistingDirectory (Join-Path $steamapps ('common\' + $installDir))
     }
@@ -92,7 +103,7 @@ function Get-EpicGameRoots {
             if ("$($data.DisplayName) $($data.InstallLocation)" -match 'Infinity[\s_-]*Nikki') {
                 Get-ExistingDirectory $data.InstallLocation
             }
-        } catch { Write-Verbose "Cannot read Epic manifest: $($manifest.FullName)" }
+        } catch { Write-Verbose (Get-FixText "Cannot read Epic manifest: $($manifest.FullName)" "Impossibile leggere il manifest Epic: $($manifest.FullName)") }
     }
     $installed = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
     if (Test-Path -LiteralPath $installed -PathType Leaf) {
@@ -103,7 +114,7 @@ function Get-EpicGameRoots {
                     Get-ExistingDirectory $entry.InstallLocation
                 }
             }
-        } catch { Write-Verbose "Cannot read Epic installation list: $installed" }
+        } catch { Write-Verbose (Get-FixText "Cannot read Epic installation list: $installed" "Impossibile leggere l'elenco installazioni Epic: $installed") }
     }
 }
 
@@ -176,10 +187,10 @@ function Get-ConfigPath {
     $found = @($candidates | Where-Object { Test-ConfigFolder $_ } |
         ForEach-Object { (Get-Item -LiteralPath $_).FullName } | Sort-Object -Unique)
     if ($found.Count -eq 0) {
-        throw 'Configuration folder not found. Run the game once, close it, then use -GamePath with the installation or configuration folder. In the Infold launcher, use Open Installation Location.'
+        throw (Get-FixText 'Configuration folder not found. Run the game once, close it, then use -GamePath with the installation or configuration folder. In the Infold launcher, use Open Installation Location.' 'Cartella di configurazione non trovata. Avvia il gioco una volta, chiudilo e usa -GamePath con la cartella di installazione o di configurazione. Nel launcher Infold, usa Apri percorso di installazione.')
     }
     if ($found.Count -gt 1) {
-        throw ('Multiple installations found. Specify -GamePath explicitly: ' + ($found -join '; '))
+        throw ((Get-FixText 'Multiple installations found. Specify -GamePath explicitly: ' 'Trovate più installazioni. Specifica esplicitamente -GamePath: ') + ($found -join '; '))
     }
     return $found[0]
 }
@@ -194,8 +205,13 @@ function Test-MatchingIni {
 try {
     $config = Get-ConfigPath
     $ini = Join-Path $config 'Engine.ini'
-    Write-Host "Configuration: $config"
-    Write-Host "Action: $Action"
+    Write-Host (Get-FixText "Configuration: $config" "Configurazione: $config")
+    $actionLabel = switch ($Action) {
+        'Install' { Get-FixText 'Install' 'Installazione' }
+        'Status' { Get-FixText 'Status' 'Verifica stato' }
+        'Uninstall' { Get-FixText 'Uninstall' 'Rimozione' }
+    }
+    Write-Host (Get-FixText "Action: $actionLabel" "Azione: $actionLabel")
 
     if ($Action -ne 'Status') {
         $running = @(Get-Process -Name 'X6Game*', 'InfinityNikki*' -ErrorAction SilentlyContinue)
@@ -206,36 +222,37 @@ try {
             foreach ($proc in @(Get-Process -Name 'launcher', 'xstarter' -ErrorAction SilentlyContinue)) {
                 try {
                     if ($proc.Path -and $proc.Path.StartsWith($launcherRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { $running += $proc }
-                } catch { Write-Verbose 'Cannot inspect launcher executable path.' }
+                } catch { Write-Verbose (Get-FixText 'Cannot inspect launcher executable path.' 'Impossibile controllare il percorso del launcher.') }
             }
         }
-        if ($running.Count -gt 0) { throw 'Close Infinity Nikki and its launcher before continuing.' }
+        if ($running.Count -gt 0) { throw (Get-FixText 'Close Infinity Nikki and its launcher before continuing.' 'Chiudi Infinity Nikki e il suo launcher prima di continuare.') }
     }
 
     $exists = Test-Path -LiteralPath $ini
     if ($exists) {
         $item = Get-Item -LiteralPath $ini -Force
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'Engine.ini is not a regular file. No changes made.'
+            throw (Get-FixText 'Engine.ini is not a regular file. No changes made.' 'Engine.ini non è un file regolare. Nessuna modifica effettuata.')
         }
         if (-not (Test-MatchingIni $ini)) {
             if ($Action -eq 'Status') {
-                Write-Host 'Status: Existing Engine.ini differs from this workaround. It has not been modified.' -ForegroundColor Yellow
+                Write-Host (Get-FixText 'Status: Existing Engine.ini differs from this workaround. It has not been modified.' 'Stato: Engine.ini esistente diverso da questo workaround. Non è stato modificato.') -ForegroundColor Yellow
                 return
             }
-            throw 'Existing Engine.ini contains different data. Refusing to modify or remove it.'
+            throw (Get-FixText 'Existing Engine.ini contains different data. Refusing to modify or remove it.' 'Engine.ini esistente contiene dati diversi. Non verrà modificato né rimosso.')
         }
     }
 
     switch ($Action) {
         'Status' {
-            if (-not $exists) { Write-Host 'Status: Not installed.'; return }
-            Write-Host "Status: Matching Engine.ini exists. Read-only: $($item.IsReadOnly)"
-            Write-Host 'File presence does not prove that the game loads or applies it.'
+            if (-not $exists) { Write-Host (Get-FixText 'Status: Not installed.' 'Stato: fix non installato.'); return }
+            $readOnlyLabel = if ($item.IsReadOnly) { Get-FixText 'Yes' 'Sì' } else { Get-FixText 'No' 'No' }
+            Write-Host (Get-FixText "Status: Matching Engine.ini exists. Read-only: $readOnlyLabel" "Stato: Engine.ini corrispondente presente. Sola lettura: $readOnlyLabel")
+            Write-Host (Get-FixText 'File presence does not prove that the game loads or applies it.' 'La presenza del file non dimostra che il gioco lo carichi o lo applichi.')
         }
         'Install' {
-            Write-Warning 'Unofficial workaround. Account safety and official permission are not confirmed.'
-            if ($PSCmdlet.ShouldProcess($ini, 'Create or protect matching Engine.ini')) {
+            Write-Warning (Get-FixText 'Unofficial workaround. Account safety and official permission are not confirmed.' 'Workaround non ufficiale. Autorizzazione e sicurezza dell''account non confermate.')
+            if ($PSCmdlet.ShouldProcess($ini, (Get-FixText 'Create or protect matching Engine.ini' 'Crea o proteggi Engine.ini corrispondente'))) {
                 if (-not $exists) {
                     # CreateNew prevents overwriting an existing file, even if it appeared after the check.
                     $stream = [IO.File]::Open($ini, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
@@ -245,13 +262,13 @@ try {
                     } finally { $stream.Dispose() }
                 }
                 (Get-Item -LiteralPath $ini).IsReadOnly = $true
-                Write-Host 'Workaround present and marked read-only.' -ForegroundColor Green
-                Write-Host 'Start the game normally and check the affected hairstyle/outfit.'
+                Write-Host (Get-FixText 'Workaround present and marked read-only.' 'Fix presente e impostato in sola lettura.') -ForegroundColor Green
+                Write-Host (Get-FixText 'Start the game normally and check the affected hairstyle/outfit.' 'Avvia il gioco normalmente e controlla i capelli e il vestito interessati.')
             }
         }
         'Uninstall' {
-            if (-not $exists) { Write-Host 'Status: Already absent.'; return }
-            if ($PSCmdlet.ShouldProcess($ini, 'Remove matching Engine.ini')) {
+            if (-not $exists) { Write-Host (Get-FixText 'Status: Already absent.' 'Stato: fix già assente.'); return }
+            if ($PSCmdlet.ShouldProcess($ini, (Get-FixText 'Remove matching Engine.ini' 'Rimuovi Engine.ini corrispondente'))) {
                 $wasReadOnly = $item.IsReadOnly
                 try {
                     $item.IsReadOnly = $false
@@ -262,11 +279,11 @@ try {
                     }
                     throw
                 }
-                Write-Host 'Workaround removed.' -ForegroundColor Green
+                Write-Host (Get-FixText 'Workaround removed.' 'Fix rimosso.') -ForegroundColor Green
             }
         }
     }
 } catch {
-    Write-Error -ErrorRecord $_
-    exit 1
+    # Propagate a terminating error to the CLI or GUI caller.
+    throw
 }
